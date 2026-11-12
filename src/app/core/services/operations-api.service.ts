@@ -51,6 +51,10 @@ export interface InventoryMovement {
   quantity: number;
   reason: string | null;
   createdAtUtc: string;
+  createdBy: string | null;
+  previousStock: number | null;
+  newStock: number | null;
+  status: string;
 }
 
 export interface ReplenishmentAlert {
@@ -117,20 +121,20 @@ export class OperationsApiService {
   deleteProduct(id: string) { return this.http.delete<void>(`${this.baseUrl}/productos/${encodeURIComponent(id)}`); }
 
   listSales(page = 1, pageSize = 10) { return this.http.get<PagedResponse<Sale>>(`${this.baseUrl}/ventas`, { params: { page, pageSize } }); }
-  createSale(productId: string, quantity: number, unitPrice: number) {
+  createSale(productId: string, quantity: number, unitPrice: number, idempotencyKey: string) {
     return this.http.post<Sale>(`${this.baseUrl}/ventas`, {
       detalles: [{ productoId: productId, cantidad: quantity, precioUnitario: unitPrice }],
-    });
+    }, { headers: { 'Idempotency-Key': idempotencyKey } });
   }
 
   listInventory(page = 1, pageSize = 10) { return this.http.get<PagedResponse<InventoryMovement>>(`${this.baseUrl}/inventario`, { params: { page, pageSize } }); }
-  registerMovement(productId: string, type: InventoryMovement['type'], quantity: number, reason: string) {
+  registerMovement(productId: string, type: InventoryMovement['type'], quantity: number, reason: string, idempotencyKey: string) {
     return this.http.post<void>(`${this.baseUrl}/inventario`, {
       productoId: productId,
       tipo: type,
       cantidad: quantity,
       motivo: reason || null,
-    });
+    }, { headers: { 'Idempotency-Key': idempotencyKey } });
   }
 
   listPurchases(page = 1, pageSize = 10) { return this.http.get<PagedResponse<Purchase>>(`${this.baseUrl}/compras`, { params: { page, pageSize } }); }

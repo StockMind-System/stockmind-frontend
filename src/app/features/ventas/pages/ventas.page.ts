@@ -1,4 +1,6 @@
 import { DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { OperationKeysService } from '../../../core/services/operation-keys.service';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { finalize, forkJoin } from 'rxjs';
@@ -39,18 +41,35 @@ import { PaginationComponent } from '../../../shared/components/pagination/pagin
 })
 export class VentasPage {
   readonly permissions = inject(NavigationService);
+  private readonly operationKeys = inject(OperationKeysService);
   private readonly api = inject(OperationsApiService); private readonly fb = inject(FormBuilder);
   readonly products = signal<Product[]>([]); readonly sales = signal<Sale[]>([]); readonly loading = signal(true); readonly saving = signal(false); readonly error = signal('');
   readonly page = signal(1); readonly pageSize = signal(10); readonly totalItems = signal(0); readonly totalPages = signal(0);
   readonly form = this.fb.nonNullable.group({ productId: ['', Validators.required], quantity: [1, [Validators.required, Validators.min(1)]], unitPrice: [0, [Validators.required, Validators.min(0)]] });
   constructor() { forkJoin({ products: this.api.listProducts(1, 100), sales: this.api.listSales(1, 10) }).pipe(finalize(() => this.loading.set(false))).subscribe({ next: ({ products, sales }) => { this.products.set(products.items); this.setSales(sales); }, error: () => this.error.set('No se pudo cargar la información desde el backend.') }); }
   syncPrice(): void { const product = this.selectedProduct(); if (product) this.form.controls.unitPrice.setValue(product.precio); }
-  exceedsStock(): boolean { const product = this.selectedProduct(); return Boolean(product && this.form.controls.quantity.value > product.stockActual); }
+  exceedsStock(): boolean {
+    if (this.operationKeys.matches('sale', this.form.getRawValue())) return false;
+    const product = this.selectedProduct(); return Boolean(product && this.form.controls.quantity.value > product.stockActual);
+  }
   create(): void {
     const value = this.form.getRawValue(); const product = this.selectedProduct();
     if (this.form.invalid || !product || this.exceedsStock() || this.saving()) return;
+    let key: string;
+    try { key = this.operationKeys.prepare('sale', value); }
+    catch (error) { this.error.set(error instanceof Error ? error.message : 'No se pudo preparar la venta.'); return; }
     this.saving.set(true); this.error.set('');
-    this.api.createSale(value.productId, value.quantity, value.unitPrice).pipe(finalize(() => this.saving.set(false))).subscribe({ next: () => { this.products.update((items) => items.map((item) => item.id === value.productId ? { ...item, stockActual: item.stockActual - value.quantity } : item)); this.form.reset({ productId: '', quantity: 1, unitPrice: 0 }); this.loadSales(1); }, error: () => this.error.set('No se pudo registrar la venta. Revisa los datos e inténtalo nuevamente.') });
+    this.api.createSale(value.productId, value.quantity, value.unitPrice, key).pipe(finalize(() => this.saving.set(false))).subscribe({
+      next: () => {
+        this.operationKeys.complete('sale');
+        this.api.listProducts(1, 100).subscribe({ next: (response) => this.products.set(response.items), error: () => this.error.set('Venta registrada. No se pudo actualizar el stock mostrado.') });
+        this.form.reset({ productId: '', quantity: 1, unitPrice: 0 }); this.loadSales(1);
+      },
+      error: (error: HttpErrorResponse) => {
+        if (error.status === 400 || error.status === 403) this.operationKeys.complete('sale');
+        this.error.set(error.error?.message ?? 'No se pudo confirmar la venta. Reintenta con los mismos datos.');
+      },
+    });
   }
   describe(sale: Sale): string { return sale.details.map((detail) => `${detail.quantity} × ${this.productName(detail.productId)}`).join(', '); }
   money(value: number): string { return new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' }).format(value); }

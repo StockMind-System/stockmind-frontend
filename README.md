@@ -56,6 +56,15 @@ de desarrollo es `dayana@stockmind.demo` con la contrasena `StockMind-123`.
 
 ## Verificacion
 
+Los formularios de ventas e inventario conservan una clave de operacion y su
+cuerpo en el almacenamiento local, separados por usuario y modulo. Los
+reintentos envian `Idempotency-Key` con la misma clave. Ante una respuesta
+desconocida se exige conservar los datos y resolver la operacion pendiente
+antes de registrar otra. Una respuesta 409 que solicita conciliacion requiere
+revision del backend; no debe resolverse borrando el almacenamiento. La lista
+de inventario muestra responsable, saldo anterior, saldo nuevo y estado del
+movimiento. Los campos historicos ausentes aparecen como no registrados.
+
 ```powershell
 npm run build
 ```

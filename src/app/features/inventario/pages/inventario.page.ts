@@ -1,4 +1,6 @@
 import { DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { OperationKeysService } from '../../../core/services/operation-keys.service';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { finalize, forkJoin } from 'rxjs';
@@ -29,8 +31,8 @@ import { PaginationComponent } from '../../../shared/components/pagination/pagin
       @if (error()) { <p class="data-state data-state--error" role="alert">{{ error() }}</p> }
       @if (loading()) { <p class="data-state">Cargando movimientos…</p> } @else if (!movements().length) { <p class="data-state">No hay movimientos registrados.</p> } @else {
         <div class="list-summary"><div><strong>Historial de cambios de stock</strong><small>Permite saber cuándo, cuánto y por qué cambió cada producto.</small></div><span>{{ totalItems() }} registros</span></div>
-        <div class="data-table-wrap"><table class="data-table"><thead><tr><th>Fecha</th><th>Producto</th><th>Tipo</th><th class="number">Cantidad</th><th>Motivo</th></tr></thead><tbody>
-          @for (movement of movements(); track movement.id) { <tr><td>{{ movement.createdAtUtc | date:'dd/MM/yyyy HH:mm' }}</td><td>{{ productName(movement.productId) }}</td><td><span class="status-chip" [class.status-chip--success]="movement.type === 'Entrada'" [class.status-chip--warning]="movement.type !== 'Entrada'">{{ movement.type }}</span></td><td class="number">{{ movement.quantity }}</td><td>{{ movement.reason ?? 'Sin motivo' }}</td></tr> }
+        <div class="data-table-wrap"><table class="data-table"><thead><tr><th>Fecha</th><th>Producto</th><th>Tipo</th><th class="number">Cantidad</th><th>Motivo</th><th>Responsable</th><th>Saldo anterior</th><th>Saldo nuevo</th><th>Estado</th></tr></thead><tbody>
+          @for (movement of movements(); track movement.id) { <tr><td>{{ movement.createdAtUtc | date:'dd/MM/yyyy HH:mm' }}</td><td>{{ productName(movement.productId) }}</td><td><span class="status-chip" [class.status-chip--success]="movement.type === 'Entrada'" [class.status-chip--warning]="movement.type !== 'Entrada'">{{ movement.type }}</span></td><td class="number">{{ movement.quantity }}</td><td>{{ movement.reason ?? 'Sin motivo' }}</td><td>{{ movement.createdBy ?? 'No registrado' }}</td><td class="number">{{ movement.previousStock ?? 'No registrado' }}</td><td class="number">{{ movement.newStock ?? 'No registrado' }}</td><td>{{ movement.status }}</td></tr> }
         </tbody></table></div>
         <app-pagination [page]="page()" [pageSize]="pageSize()" [totalItems]="totalItems()" [totalPages]="totalPages()" controlId="inventory-page-size" (pageChange)="loadMovements($event)" (pageSizeChange)="changePageSize($event)" />
       }
@@ -43,15 +45,26 @@ import { PaginationComponent } from '../../../shared/components/pagination/pagin
 })
 export class InventarioPage {
   readonly permissions = inject(NavigationService);
+  private readonly operationKeys = inject(OperationKeysService);
   private readonly api = inject(OperationsApiService); private readonly fb = inject(FormBuilder);
   readonly products = signal<Product[]>([]); readonly movements = signal<InventoryMovement[]>([]); readonly loading = signal(true); readonly saving = signal(false); readonly error = signal('');
   readonly page = signal(1); readonly pageSize = signal(10); readonly totalItems = signal(0); readonly totalPages = signal(0);
   readonly form = this.fb.nonNullable.group({ productId: ['', Validators.required], type: ['Entrada' as InventoryMovement['type'], Validators.required], quantity: [1, [Validators.required, Validators.min(0)]], reason: ['', Validators.required] });
   constructor() { this.load(); }
   register(): void {
-    if (this.form.invalid || this.saving() || this.invalidQuantity()) return;
-    const value = this.form.getRawValue(); this.saving.set(true); this.error.set('');
-    this.api.registerMovement(value.productId, value.type, value.quantity, value.reason).pipe(finalize(() => this.saving.set(false))).subscribe({ next: () => { this.form.reset({ productId: '', type: 'Entrada', quantity: 1, reason: '' }); this.loadMovements(1); }, error: () => this.error.set('No se pudo registrar el movimiento.') });
+    if (this.form.invalid || this.saving() || this.invalidQuantity() || !this.form.controls.reason.value.trim()) return;
+    const value = this.form.getRawValue();
+    let key: string;
+    try { key = this.operationKeys.prepare('inventory', value); }
+    catch (error) { this.error.set(error instanceof Error ? error.message : 'No se pudo preparar el movimiento.'); return; }
+    this.saving.set(true); this.error.set('');
+    this.api.registerMovement(value.productId, value.type, value.quantity, value.reason, key).pipe(finalize(() => this.saving.set(false))).subscribe({
+      next: () => { this.operationKeys.complete('inventory'); this.form.reset({ productId: '', type: 'Entrada', quantity: 1, reason: '' }); this.loadMovements(1); },
+      error: (error: HttpErrorResponse) => {
+        if (error.status === 400 || error.status === 403) this.operationKeys.complete('inventory');
+        this.error.set(error.error?.message ?? 'No se pudo confirmar el movimiento. Reintenta con los mismos datos.');
+      },
+    });
   }
   invalidQuantity(): boolean { return this.form.controls.type.value !== 'Ajuste' && this.form.controls.quantity.value < 1; }
   productName(id: string): string { const product = this.products().find((item) => item.id === id); return product ? `${product.sku} · ${product.nombre}` : id; }
