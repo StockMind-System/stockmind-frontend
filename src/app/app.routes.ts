@@ -8,6 +8,7 @@ export const routes: Routes = [
   {
     path: '', component: MainLayoutComponent, canActivate: [authGuard],
     children: [
+      { path: 'guia', loadComponent: () => import('./features/guia/guia.page').then((m) => m.GuiaPage) },
       { path: 'dashboard', loadChildren: () => import('./features/dashboard/dashboard.routes').then((m) => m.DASHBOARD_ROUTES) },
       { path: 'productos', loadChildren: () => import('./features/productos/productos.routes').then((m) => m.PRODUCTOS_ROUTES) },
       { path: 'inventario', loadChildren: () => import('./features/inventario/inventario.routes').then((m) => m.INVENTARIO_ROUTES) },
@@ -16,6 +17,7 @@ export const routes: Routes = [
       { path: 'predicciones', loadChildren: () => import('./features/predicciones/predicciones.routes').then((m) => m.PREDICCIONES_ROUTES) },
       { path: 'analitica', loadChildren: () => import('./features/analitica/analitica.routes').then((m) => m.ANALITICA_ROUTES) },
       { path: 'alertas', loadComponent: () => import('./features/alertas/alertas.page').then((m) => m.AlertasPage) },
+      { path: 'reportes/validacion', loadComponent: () => import('./features/reportes/validation.page').then((m) => m.ValidationPage) },
       { path: 'reportes', loadComponent: () => import('./features/reportes/reportes.page').then((m) => m.ReportesPage) },
       { path: 'usuarios', loadComponent: () => import('./features/usuarios/usuarios.page').then((m) => m.UsuariosPage) },
       { path: 'roles', loadComponent: () => import('./features/usuarios/roles.page').then((m) => m.RolesPage) },

@@ -1,51 +1,20 @@
 import { CurrencyPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { finalize } from 'rxjs';
 import { NavigationService } from '../../../core/services/navigation.service';
-import { OperationsApiService, Product } from '../../../core/services/operations-api.service';
+import { OperationsApiService, Product, ProductCategory, SaveProductRequest } from '../../../core/services/operations-api.service';
 import { PageHeaderComponent } from '../../../shared/components/page-header/page-header.component';
 import { PaginationComponent } from '../../../shared/components/pagination/pagination.component';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 
 @Component({
   selector: 'app-productos-page',
   standalone: true,
-  imports: [CurrencyPipe, ReactiveFormsModule, PageHeaderComponent, PaginationComponent],
-  template: `
-    <section class="page">
-      <app-page-header title="Productos" subtitle="Crea productos y define su precio y stock mínimo. Las entradas, mermas y ajustes se registran en Control de stock." />
-      @if (permissions.hasAction('action-products-create')) {
-        <form class="panel form-grid" [formGroup]="form" (ngSubmit)="create()">
-          <div class="form-field"><label for="sku">SKU automático</label><input id="sku" [value]="generatedSku() || 'Completa nombre y categoría'" readonly aria-live="polite"></div>
-          <div class="form-field"><label for="name">Nombre</label><input id="name" formControlName="nombre" placeholder="Nombre del producto"></div>
-          <div class="form-field"><label for="category">Categoría</label><input id="category" formControlName="categoriaId" placeholder="Ej. cat-herramientas"></div>
-          <div class="form-field"><label for="price">Precio (S/)</label><input id="price" type="number" min="0" step="0.01" formControlName="precio"></div>
-          <div class="form-field"><label for="stock">Stock inicial</label><input id="stock" type="number" min="0" formControlName="stockActual"></div>
-          <div class="form-field"><label for="minimum">Stock mínimo</label><input id="minimum" type="number" min="1" step="1" formControlName="stockMinimo"></div>
-          <div class="form-field"><label for="lead-time">Plazo de reposición (días)</label><input id="lead-time" type="number" min="1" formControlName="leadTimeDays"></div>
-          <div class="form-field"><label for="order-cost">Costo por pedido (S/)</label><input id="order-cost" type="number" min="0.01" step="0.01" formControlName="orderingCost"></div>
-          <div class="form-field"><label for="holding-cost">Costo anual de mantener una unidad (S/)</label><input id="holding-cost" type="number" min="0.01" step="0.01" formControlName="annualHoldingCost"></div>
-          <div class="form-field"><label for="service-level">Nivel de servicio</label><select id="service-level" formControlName="serviceLevel"><option [ngValue]="0.9">90 %</option><option [ngValue]="0.95">95 %</option><option [ngValue]="0.99">99 %</option></select></div>
-          <div class="form-actions"><button class="button" type="submit" [disabled]="form.invalid || saving()">{{ saving() ? 'Guardando…' : 'Agregar producto' }}</button></div>
-        </form>
-      }
-      @if (error()) { <p class="data-state data-state--error" role="alert">{{ error() }}</p> }
-      @if (loading()) {
-        <p class="data-state">Cargando productos…</p>
-      } @else if (!products().length) {
-        <p class="data-state">No hay productos registrados.</p>
-      } @else {
-        <div class="data-table-wrap"><table class="data-table">
-          <thead><tr><th>SKU</th><th>Producto</th><th class="number">Precio</th><th class="number">Stock</th><th>Estado</th><th></th></tr></thead>
-          <tbody>@for (product of products(); track product.id) {
-            <tr><td><strong>{{ product.sku }}</strong></td><td>{{ product.nombre }}</td><td class="number">{{ product.precio | currency:'PEN':'symbol-narrow' }}</td><td class="number">{{ product.stockActual }} / mín. {{ product.stockMinimo }}</td><td><span class="status-chip" [class.status-chip--success]="product.stockActual > product.stockMinimo" [class.status-chip--warning]="product.stockActual <= product.stockMinimo">{{ product.stockActual <= product.stockMinimo ? 'Stock bajo' : 'Disponible' }}</span></td><td class="number">@if (permissions.hasAction('action-products-deactivate')) { <button class="icon-button" type="button" (click)="remove(product)" [disabled]="deletingId() === product.id">{{ deletingId() === product.id ? 'Eliminando…' : 'Desactivar' }}</button> }</td></tr>
-          }</tbody>
-        </table></div>
-        <app-pagination [page]="page()" [pageSize]="pageSize()" [totalItems]="totalItems()" [totalPages]="totalPages()" controlId="products-page-size" (pageChange)="load($event)" (pageSizeChange)="changePageSize($event)" />
-      }
-    </section>
-  `,
+  imports: [CurrencyPipe, ReactiveFormsModule, RouterLink, PageHeaderComponent, PaginationComponent],
+  templateUrl: './productos.page.html',
+  styleUrl: './productos.page.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ProductosPage {
@@ -53,43 +22,138 @@ export class ProductosPage {
   private readonly api = inject(OperationsApiService);
   private readonly fb = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly route = inject(ActivatedRoute);
   readonly products = signal<Product[]>([]);
   readonly page = signal(1); readonly pageSize = signal(10); readonly totalItems = signal(0); readonly totalPages = signal(0);
   readonly loading = signal(true);
   readonly saving = signal(false);
   readonly deletingId = signal<string | null>(null);
   readonly error = signal('');
+  readonly submitted = signal(false);
+  readonly creating = signal(false);
+  readonly productStep = signal(1);
+  readonly stepError = signal('');
+  readonly createdMessage = signal('');
+  readonly categories = signal<ProductCategory[]>([]);
+  readonly categoriesLoading = signal(false);
+  readonly categoryError = signal('');
   readonly generatedSku = signal('');
+  readonly search=new FormControl('',{nonNullable:true});
+  private appliedSearch='';
+  readonly editingProduct = signal<Product | null>(null);
+  readonly planningSaving = signal(false);
+  readonly planningError = signal('');
+  readonly planningMessage = signal('');
+  readonly planningForm = this.fb.group({
+    leadTimeDays: this.fb.nonNullable.control(7, [Validators.required, Validators.min(1), Validators.pattern(/^\d+$/)]),
+    orderingCost: this.fb.control<number | null>(null, [Validators.required, Validators.min(0.01)]),
+    annualHoldingCost: this.fb.control<number | null>(null, [Validators.required, Validators.min(0.01)]),
+    serviceLevel: this.fb.nonNullable.control(0.95, [Validators.required, Validators.min(0.01), Validators.max(0.999)]),
+  });
   private loadRequestId = 0;
   private skuNumber: number | null = null;
   readonly form = this.fb.nonNullable.group({
-    nombre: ['', Validators.required], categoriaId: ['', Validators.required],
-    precio: [0, [Validators.required, Validators.min(0)]], stockActual: [0, [Validators.required, Validators.min(0)]],
-    stockMinimo: [1, [Validators.required, Validators.min(1)]],
-    leadTimeDays: [7, [Validators.required, Validators.min(1)]],
-    orderingCost: [25, [Validators.required, Validators.min(0.01)]],
-    annualHoldingCost: [5, [Validators.required, Validators.min(0.01)]],
+    nombre: ['', [Validators.required, Validators.pattern(/\S/)]], categoriaId: ['', Validators.required],
+    precio: this.fb.control<number | null>(null, [Validators.required, Validators.min(0)]),
+    stockActual: [0, [Validators.required, Validators.min(0), Validators.pattern(/^\d+$/)]],
+    stockMinimo: [1, [Validators.required, Validators.min(1), Validators.pattern(/^\d+$/)]],
+    leadTimeDays: this.fb.control<number | null>(null, [Validators.required, Validators.min(1), Validators.pattern(/^\d+$/)]),
+    orderingCost: this.fb.control<number | null>(null, [Validators.required, Validators.min(0.01)]),
+    annualHoldingCost: this.fb.control<number | null>(null, [Validators.required, Validators.min(0.01)]),
     serviceLevel: [0.95, [Validators.required, Validators.min(0.01), Validators.max(0.999)]],
   });
 
   constructor() {
+    this.appliedSearch = this.route.snapshot.queryParamMap.get('search')?.trim() ?? '';
+    this.search.setValue(this.appliedSearch);
     this.form.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.updateSkuPreview());
     this.load();
+    effect(() => {
+      if (this.permissions.hasAction('action-products-create')) untracked(() => this.loadCategories());
+    });
+  }
+
+  invalid(field: keyof typeof this.form.controls): boolean {
+    const control = this.form.controls[field];
+    return control.invalid && (control.touched || this.submitted());
+  }
+  nextProductStep(): void {
+    const fields: (keyof typeof this.form.controls)[][] = [
+      ['nombre','categoriaId'], ['precio','stockActual','stockMinimo'],
+      ['leadTimeDays','orderingCost','annualHoldingCost','serviceLevel'],
+    ];
+    const current=fields[this.productStep()-1];
+    if(!current || this.saving())return;
+    current.forEach(name=>this.form.controls[name].markAsTouched());
+    if(current.some(name=>this.form.controls[name].invalid)) {this.stepError.set('Revisa los campos señalados para continuar. Los datos que escribiste se conservan.');return;}
+    this.stepError.set('');this.productStep.update(step=>step+1);
+  }
+  previousProductStep(): void { if(!this.saving()){this.stepError.set('');this.productStep.update(step=>Math.max(1,step-1));} }
+  submitProduct(): void { if(this.productStep()<4)this.nextProductStep();else this.create(); }
+  categoryName(): string { return this.categories().find(category=>category.id===this.form.controls.categoriaId.value)?.nombre ?? 'Sin categoría'; }
+
+  loadCategories(): void {
+    if (this.categoriesLoading()) return;
+    this.categoriesLoading.set(true); this.categoryError.set('');
+    this.api.listCategories().pipe(finalize(() => this.categoriesLoading.set(false))).subscribe({
+      next: values => {
+        this.categories.set(values);
+        if (!values.length) this.categoryError.set('No hay categorías disponibles. Solicita su configuración al administrador.');
+      },
+      error: () => this.categoryError.set('No se pudieron consultar las categorías. Vuelve a cargarlas antes de guardar.'),
+    });
+  }
+
+  configureReplenishment(product: Product): void {
+    if (this.planningSaving()) return;
+    this.editingProduct.set(product);
+    this.planningError.set('');
+    this.planningMessage.set('');
+    this.planningForm.reset({ leadTimeDays: product.leadTimeDays, orderingCost: product.orderingCost,
+      annualHoldingCost: product.annualHoldingCost, serviceLevel: product.serviceLevel });
+  }
+
+  saveReplenishment(): void {
+    const product = this.editingProduct();
+    const value = this.planningForm.getRawValue();
+    if (!product || this.planningForm.invalid || this.planningSaving() || value.orderingCost === null || value.annualHoldingCost === null) return;
+    this.planningSaving.set(true);
+    this.planningError.set('');
+    this.api.updateReplenishment(product.id, { ...value, orderingCost: value.orderingCost, annualHoldingCost: value.annualHoldingCost })
+      .pipe(finalize(() => this.planningSaving.set(false))).subscribe({
+        next: (updated) => {
+          this.products.update(items => items.map(item => item.id === updated.id ? updated : item));
+          this.editingProduct.set(null);
+          this.planningMessage.set('Configuración guardada. Las alertas de reposición usarán estos valores al volver a consultarlas.');
+        },
+        error: () => this.planningError.set('No se pudo guardar la configuración. Verifica los importes y vuelve a intentarlo.'),
+      });
   }
 
   create(): void {
-    if (this.form.invalid || this.saving()) return;
-    this.saving.set(true); this.error.set('');
+    if (this.saving() || this.productStep()!==4) return;
+    this.submitted.set(true); this.form.markAllAsTouched();
+    if (this.form.invalid || this.categoriesLoading() || !this.categories().length) return;
     const value = this.form.getRawValue();
-    this.api.createProduct({ ...value, sku: this.generatedSku(), categoriaId: value.categoriaId.trim() }).pipe(finalize(() => this.saving.set(false))).subscribe({
+    if (value.precio === null || value.leadTimeDays === null || value.orderingCost === null || value.annualHoldingCost === null) return;
+    this.saving.set(true); this.error.set(''); this.createdMessage.set('');
+    const request: SaveProductRequest = { ...value, nombre: value.nombre.trim(), sku: this.generatedSku(), categoriaId: value.categoriaId.trim(),
+      precio: value.precio, leadTimeDays: value.leadTimeDays, orderingCost: value.orderingCost, annualHoldingCost: value.annualHoldingCost };
+    this.api.createProduct(request).pipe(finalize(() => this.saving.set(false))).subscribe({
       next: (product) => {
         this.skuNumber = null;
-        this.form.reset({ nombre: '', categoriaId: '', precio: 0, stockActual: 0, stockMinimo: 1, leadTimeDays: 7, orderingCost: 25, annualHoldingCost: 5, serviceLevel: 0.95 });
-        this.load(1, product);
+        this.form.reset({ nombre: '', categoriaId: '', precio: null, stockActual: 0, stockMinimo: 1, leadTimeDays: null, orderingCost: null, annualHoldingCost: null, serviceLevel: 0.95 });
+        this.submitted.set(false);
+        this.creating.set(false);
+        this.productStep.set(1);this.stepError.set('');
+        this.createdMessage.set(`Producto ${product.nombre} creado con el código ${product.sku} y ${product.stockActual} unidades iniciales.`);
+        this.search.reset();this.appliedSearch='';this.load(1, product);
       },
-      error: () => this.error.set('No se pudo guardar el producto. Verifica que el SKU no esté repetido.'),
+      error: (error: {status: number}) => this.error.set(error.status === 400
+        ? 'No se guardó el producto. Revisa los importes, las cantidades y que la categoría siga disponible.'
+        : `No se pudo confirmar el registro. Busca el código ${request.sku} en el catálogo antes de volver a guardar. Tus datos se conservan.`),
     });
   }
 
@@ -106,7 +170,7 @@ export class ProductosPage {
     const requestId = ++this.loadRequestId;
     this.loading.set(true);
     this.error.set('');
-    this.api.listProducts(page, this.pageSize()).pipe(finalize(() => {
+    this.api.listProducts(page, this.pageSize(), this.appliedSearch).pipe(finalize(() => {
       if (requestId === this.loadRequestId) this.loading.set(false);
     })).subscribe({
       next: (response) => {
@@ -126,6 +190,9 @@ export class ProductosPage {
     });
   }
   changePageSize(pageSize: number): void { this.pageSize.set(pageSize); this.load(1); }
+
+  applySearch(event:Event):void{event.preventDefault();this.appliedSearch=this.search.value.trim();this.products.set([]);this.load(1);}
+  clearSearch():void{this.search.reset();this.appliedSearch='';this.products.set([]);this.load(1);}
 
   private updateSkuPreview(): void {
     const name = this.form.controls.nombre.value.trim();

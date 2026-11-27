@@ -1,7 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../../environments/environment';
-import { EvaluateModelRequest, ModelEvaluation } from '../models/evaluation.model';
+import { AutomaticEvaluationStatus, EvaluateModelRequest, ModelEvaluation } from '../models/evaluation.model';
 import { PagedResponse } from '../../../core/services/operations-api.service';
 @Injectable({ providedIn: 'root' })
 export class AnalyticsService {
@@ -11,5 +11,8 @@ export class AnalyticsService {
   }
   evaluate(request: EvaluateModelRequest) {
     return this.http.post<ModelEvaluation>(`${environment.apiUrl}/evaluaciones`, request);
+  }
+  status() {
+    return this.http.get<AutomaticEvaluationStatus>(`${environment.apiUrl}/evaluaciones/estado`);
   }
 }

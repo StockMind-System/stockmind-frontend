@@ -50,6 +50,6 @@ export class NavbarComponent {
 
   private sectionFor(url: string): string {
     const section = url.split('?')[0].split('/').filter(Boolean)[0] ?? 'dashboard';
-    return ({ dashboard: 'Resumen', productos: 'Productos', ventas: 'Ventas', inventario: 'Inventario', predicciones: 'Pronósticos', alertas: 'Reposición', reportes: 'Indicadores', analitica: 'Analítica', usuarios: 'Usuarios', roles: 'Roles y permisos' } as Record<string, string>)[section] ?? 'Resumen';
+    return ({ guia: 'Cómo usar StockMind', compras: 'Compras', dashboard: 'Resumen', productos: 'Productos', ventas: 'Ventas', inventario: 'Inventario', predicciones: 'Cuánto podría vender', alertas: 'Qué necesito comprar', reportes: 'Indicadores', analitica: 'Calidad del pronóstico', usuarios: 'Usuarios', roles: 'Roles y permisos' } as Record<string, string>)[section] ?? 'Resumen';
   }
 }

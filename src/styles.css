@@ -132,6 +132,14 @@ code, kbd, samp { font-family: "JetBrains Mono", Consolas, monospace; }
 .form-field input, .form-field select { width: 100%; min-height: 36px; padding: 0 12px; border: 1px solid var(--sm-border-strong); border-radius: var(--sm-radius); color: var(--sm-text); background: #fff; }
 .form-field input:hover, .form-field select:hover { border-color: #94a3b8; }
 .form-actions { display: flex; align-items: end; }
+.form-grid > .form-heading, .form-grid > .form-actions { grid-column: 1 / -1; }
+.form-heading h2 { margin: 0 0 8px; font-size: 20px; }
+.form-heading p { margin: 0; line-height: 1.6; }
+.form-field small, .form-actions small { color: var(--sm-muted); font-size: 12px; line-height: 1.6; }
+.form-field .field-error, .form-grid > .field-error { color: var(--sm-danger); }
+.form-field [aria-invalid="true"] { border-color: var(--sm-danger); }
+.form-actions { gap: 12px; flex-wrap: wrap; }
+.purchase-preview, .movement-preview { padding: 12px; background: var(--sm-primary-soft); border-radius: var(--sm-radius); line-height: 1.6; }
 .data-state { margin: 0; padding: 16px; border: 1px dashed var(--sm-border-strong); border-radius: var(--sm-radius); color: var(--sm-muted); text-align: center; }
 .data-state--error { border-color: #efb8bc; color: var(--sm-danger); background: var(--sm-danger-soft); }
 .icon-button { min-height: 32px; padding: 0 10px; border: 1px solid var(--sm-border-strong); border-radius: var(--sm-radius); color: var(--sm-danger); background: #fff; }

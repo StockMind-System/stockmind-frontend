@@ -3,13 +3,14 @@ import { AuthService } from './auth.service';
 import { StorageService } from './storage.service';
 
 interface PendingOperation { key: string; payload: string; }
+type OperationScope = 'sale' | 'inventory' | 'measurement';
 
 @Injectable({ providedIn: 'root' })
 export class OperationKeysService {
   private readonly auth = inject(AuthService);
   private readonly storage = inject(StorageService);
 
-  prepare(scope: 'sale' | 'inventory', value: unknown): string {
+  prepare(scope: OperationScope, value: unknown): string {
     const name = this.name(scope);
     const payload = JSON.stringify(value);
     const pending = this.storage.get<PendingOperation>(name);
@@ -23,9 +24,14 @@ export class OperationKeysService {
     return key;
   }
 
-  complete(scope: 'sale' | 'inventory'): void { this.storage.remove(this.name(scope)); }
+  complete(scope: OperationScope): void { this.storage.remove(this.name(scope)); }
 
-  matches(scope: 'sale' | 'inventory', value: unknown): boolean {
+  restore<T>(scope: OperationScope): T | null {
+    const pending = this.storage.get<PendingOperation>(this.name(scope));
+    return pending ? JSON.parse(pending.payload) as T : null;
+  }
+
+  matches(scope: OperationScope, value: unknown): boolean {
     if (!this.auth.user()) return false;
     return this.storage.get<PendingOperation>(this.name(scope))?.payload === JSON.stringify(value);
   }

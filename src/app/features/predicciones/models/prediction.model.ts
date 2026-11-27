@@ -17,6 +17,7 @@ export interface ForecastRequest {
 }
 
 export interface Prediction {
+  selection?: { historyWeeks: number; validationFolds: number; candidateWins: number; baselineWape: number | null; candidateWape: number | null; relativeWapeImprovement: number | null; reason: string } | null;
   id: string;
   sku: string;
   cutoffDate: string;
